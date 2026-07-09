@@ -1,0 +1,36 @@
+name: BrightnessControl
+options:
+  bundleIdPrefix: com.local
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+targets:
+  BrightnessControl:
+    type: application
+    platform: macOS
+    sources:
+      - path: BrightnessControl
+    info:
+      path: BrightnessControl/Info.plist
+      properties:
+        CFBundleDisplayName: BrightnessControl
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        LSUIElement: true
+        NSPrincipalClass: NSApplication
+        LSApplicationCategoryType: public.app-category.utilities
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.brightnesscontrol
+        PRODUCT_NAME: BrightnessControl
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: BrightnessControl/PrivateAPIs/BridgingHeader.h
+        # Private-framework symbols (DisplayServices, IOAVService, CoreDisplay) are
+        # resolved at runtime via dlopen/dlsym (see PrivateFrameworks.swift), so the
+        # linker must tolerate them being undefined at link time.
+        OTHER_LDFLAGS: "-Xlinker -undefined -Xlinker dynamic_lookup"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: false
+        ENABLE_APP_SANDBOX: false
+        GENERATE_INFOPLIST_FILE: false
