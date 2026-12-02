@@ -14,13 +14,14 @@ targets:
       path: BrightnessControl/Info.plist
       properties:
         CFBundleDisplayName: BrightnessControl
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "3"
         LSUIElement: true
         NSPrincipalClass: NSApplication
         LSApplicationCategoryType: public.app-category.utilities
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.local.brightnesscontrol
         PRODUCT_NAME: BrightnessControl
         SWIFT_VERSION: "5.0"

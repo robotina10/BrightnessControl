@@ -5,7 +5,7 @@ struct BrightnessControlApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        MenuBarExtra("BrightnessControl", systemImage: "sun.max.fill") {
+        MenuBarExtra("BrightnessControl", image: "MenuBarIcon") {
             MenuBarView()
                 .environmentObject(AppState.shared)
         }

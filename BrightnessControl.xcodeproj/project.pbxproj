@@ -14,6 +14,7 @@
 		637B09517A11BE0AF6921D7C /* DisplayManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39F45E76952573F8A3670BDD /* DisplayManager.swift */; };
 		6754318095A7DE5EA747A648 /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C41E28B5C2445DF7E9F438 /* MenuBarView.swift */; };
 		71E56B2513A2E2DE366695B1 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C2B5E56443CE20014A955F /* HotkeyManager.swift */; };
+		720A04A42C06AC4D9EAE7661 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A617B267CAA89D2F1A70488F /* Assets.xcassets */; };
 		83AA13D7602362FE85B3ABC6 /* BrightnessControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BC96A209E5970799E38D78F /* BrightnessControlApp.swift */; };
 		841932DF82B063E3AB5125FC /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00EB5E676C4830AC6920B33B /* AppState.swift */; };
 		978004AF7C895959E0390AF1 /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DEDC5E579DFC527019A0F84 /* LoginItem.swift */; };
@@ -46,6 +47,7 @@
 		7BC96A209E5970799E38D78F /* BrightnessControlApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrightnessControlApp.swift; sourceTree = "<group>"; };
 		9204DF4652613A544A660134 /* GammaDimming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GammaDimming.swift; sourceTree = "<group>"; };
 		9DEBD28F4EDA4DD7F951FD27 /* Display.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Display.swift; sourceTree = "<group>"; };
+		A617B267CAA89D2F1A70488F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A8C2B5E56443CE20014A955F /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
 		C7815911D127B48F62189046 /* AppleNativeBrightness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleNativeBrightness.swift; sourceTree = "<group>"; };
 		CDB2FA3B66CD1EBCE75AAA41 /* SessionMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionMonitor.swift; sourceTree = "<group>"; };
@@ -104,6 +106,7 @@
 		70DBB320765A1B0B80D8DF23 /* BrightnessControl */ = {
 			isa = PBXGroup;
 			children = (
+				A617B267CAA89D2F1A70488F /* Assets.xcassets */,
 				3F9C361F9B531ADD607F065E /* Info.plist */,
 				FA23B37DCEF3828A980171D4 /* App */,
 				4DB45F211B0258E18AA140FC /* Brightness */,
@@ -170,6 +173,7 @@
 			buildConfigurationList = 6B1EA3E37DB8BA3514A1B0AE /* Build configuration list for PBXNativeTarget "BrightnessControl" */;
 			buildPhases = (
 				3F63AFCAA554AAA2A47050B7 /* Sources */,
+				B6917D5D77AE358D379E0F3C /* Resources */,
 			);
 			buildRules = (
 			);
@@ -214,6 +218,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B6917D5D77AE358D379E0F3C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				720A04A42C06AC4D9EAE7661 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		3F63AFCAA554AAA2A47050B7 /* Sources */ = {

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/brightness-control.png" alt="BrightnessControl for macOS, with an illustration of two display brightness sliders" width="1000">
+  <img src="docs/brightness-control.png" alt="BrightnessControl for macOS, with a sunrise and brightness slider logo" width="1000">
   <h1>BrightnessControl</h1>
   <p>Adjust your Mac and external displays from the menu bar.</p>
   <p><strong><a href="https://github.com/robotina10/BrightnessControl/releases/latest/download/BrightnessControl.dmg">Download for macOS</a></strong> · <a href="https://github.com/robotina10/BrightnessControl/releases/latest">Release notes</a></p>
@@ -10,7 +10,7 @@
 
 1. Download **BrightnessControl.dmg** using the link above and open it.
 2. Drag **BrightnessControl** into **Applications**. If you're updating, quit the running app first and replace the old copy.
-3. Open **BrightnessControl** from Applications, then click the sun icon in the menu bar.
+3. Open **BrightnessControl** from Applications, then click the BrightnessControl icon in the menu bar.
 
 The app is ad-hoc signed. If macOS blocks the first launch, go to **System Settings → Privacy & Security**, choose **Open Anyway**, and confirm. [Apple's first-launch instructions](https://support.apple.com/en-us/102445)
 
