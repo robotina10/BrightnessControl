@@ -14,8 +14,8 @@ targets:
       path: BrightnessControl/Info.plist
       properties:
         CFBundleDisplayName: BrightnessControl
-        CFBundleShortVersionString: "1.0.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "2"
         LSUIElement: true
         NSPrincipalClass: NSApplication
         LSApplicationCategoryType: public.app-category.utilities
@@ -34,3 +34,8 @@ targets:
         ENABLE_HARDENED_RUNTIME: false
         ENABLE_APP_SANDBOX: false
         GENERATE_INFOPLIST_FILE: false
+      configs:
+        Release:
+          DEPLOYMENT_POSTPROCESSING: true
+          STRIP_INSTALLED_PRODUCT: true
+          STRIP_STYLE: debugging

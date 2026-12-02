@@ -50,6 +50,15 @@ struct MenuBarView: View {
                     .font(.caption2)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if !appState.accessibilityTrusted && !appState.syncEnabled {
+                HStack(alignment: .top, spacing: 8) {
+                    Text("Without Accessibility the keys guess which display you're on from the frontmost window. Grant it to follow the focused window exactly.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Grant…") { appState.requestAccessibilityPermission() }
+                        .controlSize(.small)
+                }
             }
 
             Divider()

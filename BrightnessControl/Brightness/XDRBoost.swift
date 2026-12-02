@@ -17,6 +17,9 @@ final class XDRBoostController {
     private var overlay: BoostOverlayView?
     private var headroomTimer: Timer?
     private var teardownTimer: Timer?
+    /// Keep the neutral EDR surface alive while the hardware backlight rests
+    /// at 100%, so the next F2 press does not cold-start the Metal overlay.
+    private var isPrepared = false
     /// UI fraction 0 (off) ... 1 (full available headroom).
     private(set) var boost: Double = 0
 
@@ -60,7 +63,12 @@ final class XDRBoostController {
                 overlay?.multiplier = Self.idleMultiplier
                 headroomTimer?.invalidate()
                 headroomTimer = nil
-                scheduleTeardown()
+                if isPrepared {
+                    teardownTimer?.invalidate()
+                    teardownTimer = nil
+                } else {
+                    scheduleTeardown()
+                }
             }
             return
         }
@@ -75,6 +83,28 @@ final class XDRBoostController {
                 self?.applyMultiplier()
             }
         }
+    }
+
+    /// Arms a visually neutral EDR overlay before the user enters the boost
+    /// range. This avoids exposing an empty CAMetalLayer on the 100% crossing.
+    func setPrepared(_ prepared: Bool) {
+        isPrepared = prepared
+        guard boost <= 0.001 else { return }
+
+        if prepared {
+            teardownTimer?.invalidate()
+            teardownTimer = nil
+            if window == nil { buildOverlay(initialMultiplier: Self.idleMultiplier) }
+            overlay?.multiplier = Self.idleMultiplier
+        } else if window != nil {
+            scheduleTeardown()
+        }
+    }
+
+    func suspend() {
+        isPrepared = false
+        boost = 0
+        teardown()
     }
 
     /// Rebuild after wake or display reconfiguration (frames go stale).
@@ -92,9 +122,10 @@ final class XDRBoostController {
         overlay.multiplier = 1.0 + boost * (ceiling - 1.0)
     }
 
-    private func buildOverlay() {
+    private func buildOverlay(initialMultiplier: Double = 1.0) {
         guard let screen = Self.screen(for: displayID) else { return }
         let view = BoostOverlayView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        view.multiplier = initialMultiplier
         let win = NSWindow(contentRect: screen.frame,
                            styleMask: [.borderless, .fullSizeContentView],
                            backing: .buffered,
@@ -110,13 +141,20 @@ final class XDRBoostController {
         win.animationBehavior = .none
         win.contentView = view
         win.setFrame(screen.frame, display: true)
-        // Render the first frame BEFORE the window becomes visible: an empty
-        // Metal layer composited with `multiply` is black — showing the
-        // window first would black out the whole display for a beat.
-        view.draw()
-        win.orderFrontRegardless()
+        // Attach the Metal layer while hidden, submit its first multiply
+        // frame, then reveal it. A drawable is not guaranteed before the view
+        // has a window, and exposing an empty multiply layer flashes black.
+        win.alphaValue = 0
         window = win
         overlay = view
+        view.onFirstFrameRendered = { [weak self, weak win, weak view] in
+            guard let self, let win, let view,
+                  self.window === win, self.overlay === view else { return }
+            win.alphaValue = 1
+        }
+        win.displayIfNeeded()
+        win.orderFrontRegardless()
+        view.draw()
     }
 
     private func scheduleTeardown() {
@@ -141,12 +179,21 @@ final class XDRBoostController {
 /// the multiplier IS the image.
 private final class BoostOverlayView: MTKView, MTKViewDelegate {
     var multiplier: Double = 1.0 {
-        didSet { clearColor = MTLClearColorMake(multiplier, multiplier, multiplier, 1) }
+        didSet {
+            clearColor = MTLClearColorMake(multiplier, multiplier, multiplier, 1)
+            draw()
+        }
     }
+    var onFirstFrameRendered: (() -> Void)?
     private var commandQueue: MTLCommandQueue?
+    private var didRenderFirstFrame = false
 
     init(frame: CGRect) {
         super.init(frame: frame, device: MTLCreateSystemDefaultDevice())
+        // The overlay is a uniform color, so one pixel is sufficient. Keeping
+        // the drawable tiny also makes it cheap to refresh continuously.
+        autoResizeDrawable = false
+        drawableSize = CGSize(width: 1, height: 1)
         delegate = self
         colorPixelFormat = .rgba16Float // half-float, required for EDR values > 1.0
         colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
@@ -156,12 +203,9 @@ private final class BoostOverlayView: MTKView, MTKViewDelegate {
         if let metalLayer = layer as? CAMetalLayer {
             metalLayer.wantsExtendedDynamicRangeContent = true
             metalLayer.isOpaque = false
+            metalLayer.backgroundColor = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
             metalLayer.pixelFormat = .rgba16Float
             metalLayer.compositingFilter = "multiply" // cross-window blend with the desktop below
-            // Present in lockstep with CA transactions so frames never lag
-            // window/layout changes — with a multiply filter, a stale or
-            // missing frame flashes the screen black.
-            metalLayer.presentsWithTransaction = true
         }
     }
 
@@ -176,10 +220,16 @@ private final class BoostOverlayView: MTKView, MTKViewDelegate {
               let buffer = commandQueue?.makeCommandBuffer(),
               let encoder = buffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         encoder.endEncoding()
-        // presentsWithTransaction pattern: commit, wait until scheduled,
-        // then present inside the current CoreAnimation transaction.
+        buffer.present(drawable)
+        buffer.addCompletedHandler { [weak self] completed in
+            guard completed.status == .completed else { return }
+            DispatchQueue.main.async {
+                guard let self, !self.didRenderFirstFrame else { return }
+                self.didRenderFirstFrame = true
+                self.onFirstFrameRendered?()
+                self.onFirstFrameRendered = nil
+            }
+        }
         buffer.commit()
-        buffer.waitUntilScheduled()
-        drawable.present()
     }
 }

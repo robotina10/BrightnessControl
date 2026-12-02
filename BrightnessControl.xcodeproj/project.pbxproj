@@ -22,7 +22,9 @@
 		C7EA99B33498C5B481FE296F /* Display.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEBD28F4EDA4DD7F951FD27 /* Display.swift */; };
 		D15B54C09EA3BE3486788E43 /* BrightnessController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D034B83BCD79C04EE18E34B /* BrightnessController.swift */; };
 		E6EB52188CA204EBD7400258 /* GammaDimming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9204DF4652613A544A660134 /* GammaDimming.swift */; };
+		F2B6731F79A0874BF848312B /* SessionMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB2FA3B66CD1EBCE75AAA41 /* SessionMonitor.swift */; };
 		F5A9E76EB3B72E04279F1109 /* DisplayMatching.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283BFF921F9D7A5933C2EA75 /* DisplayMatching.swift */; };
+		F8D4DBF82F1329CA1AF2C088 /* AccessibilityPermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61482294DAFAA9B9C79CEA78 /* AccessibilityPermission.swift */; };
 		FACCEB4F2A5FF4000D3DCF1E /* XDRBoost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 410F096F3424CA66B93B1022 /* XDRBoost.swift */; };
 /* End PBXBuildFile section */
 
@@ -37,6 +39,7 @@
 		410F096F3424CA66B93B1022 /* XDRBoost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XDRBoost.swift; sourceTree = "<group>"; };
 		53C95807666363ABED058783 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		5695D7DB516B2EAC27A733B0 /* BrightnessHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrightnessHUD.swift; sourceTree = "<group>"; };
+		61482294DAFAA9B9C79CEA78 /* AccessibilityPermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityPermission.swift; sourceTree = "<group>"; };
 		66C41E28B5C2445DF7E9F438 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
 		6DEDC5E579DFC527019A0F84 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
 		710C8321627235BE90DC77C8 /* PrivateFrameworks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateFrameworks.swift; sourceTree = "<group>"; };
@@ -45,6 +48,7 @@
 		9DEBD28F4EDA4DD7F951FD27 /* Display.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Display.swift; sourceTree = "<group>"; };
 		A8C2B5E56443CE20014A955F /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
 		C7815911D127B48F62189046 /* AppleNativeBrightness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleNativeBrightness.swift; sourceTree = "<group>"; };
+		CDB2FA3B66CD1EBCE75AAA41 /* SessionMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionMonitor.swift; sourceTree = "<group>"; };
 		E61B77F0FB69955426D9226E /* BrightnessControl.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BrightnessControl.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EDADDF14E0092767004D985D /* BridgingHeader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BridgingHeader.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -69,7 +73,9 @@
 		3D200C8130FB85A7BD0EF6B9 /* System */ = {
 			isa = PBXGroup;
 			children = (
+				61482294DAFAA9B9C79CEA78 /* AccessibilityPermission.swift */,
 				6DEDC5E579DFC527019A0F84 /* LoginItem.swift */,
+				CDB2FA3B66CD1EBCE75AAA41 /* SessionMonitor.swift */,
 			);
 			path = System;
 			sourceTree = "<group>";
@@ -214,6 +220,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F8D4DBF82F1329CA1AF2C088 /* AccessibilityPermission.swift in Sources */,
 				841932DF82B063E3AB5125FC /* AppState.swift in Sources */,
 				B93BD4C2AFC9AD2A11187C59 /* AppleNativeBrightness.swift in Sources */,
 				83AA13D7602362FE85B3ABC6 /* BrightnessControlApp.swift in Sources */,
@@ -229,6 +236,7 @@
 				978004AF7C895959E0390AF1 /* LoginItem.swift in Sources */,
 				6754318095A7DE5EA747A648 /* MenuBarView.swift in Sources */,
 				347CF2FB8CDAB0E6787F81FC /* PrivateFrameworks.swift in Sources */,
+				F2B6731F79A0874BF848312B /* SessionMonitor.swift in Sources */,
 				C598EE2158AA248662EDC192 /* SettingsStore.swift in Sources */,
 				FACCEB4F2A5FF4000D3DCF1E /* XDRBoost.swift in Sources */,
 			);
@@ -307,6 +315,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEPLOYMENT_POSTPROCESSING = YES;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -319,6 +328,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.brightnesscontrol;
 				PRODUCT_NAME = BrightnessControl;
 				SDKROOT = macosx;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = debugging;
 				SWIFT_OBJC_BRIDGING_HEADER = BrightnessControl/PrivateAPIs/BridgingHeader.h;
 				SWIFT_VERSION = 5.0;
 			};

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Combine
 
 /// Central observable hub: owns the display list, sync mode, settings, and
@@ -41,6 +42,7 @@ final class AppState: ObservableObject {
     private let settings = SettingsStore()
     private let displayManager = DisplayManager()
     private let hotkeys = HotkeyManager()
+    private let session = SessionMonitor()
 
     private init() {
         syncEnabled = settings.syncEnabled
@@ -56,9 +58,16 @@ final class AppState: ObservableObject {
         displayManager.start()
         refresh(.initial)
 
-        hotkeys.onStep = { [weak self] delta in self?.step(by: delta) }
+        hotkeys.onStep = { [weak self] delta, isRepeat in self?.step(by: delta, isRepeat: isRepeat) }
         hotkeys.setFunctionKeysEnabled(fkeysEnabled)
-        applyMediaKeySetting()
+        // Only offer permission at launch if media-key interception was enabled.
+        applyMediaKeySetting(promptIfNeeded: false)
+
+        session.onLockedChanged = { [weak self] locked in
+            locked ? self?.suspendXDRBoost() : self?.restoreXDRBoost()
+        }
+        session.start()
+        if SessionMonitor.isLocked { suspendXDRBoost() }
 
         // The user asked for launch-at-login by default: register once on
         // first run, then respect whatever they toggle afterwards.
@@ -68,6 +77,7 @@ final class AppState: ObservableObject {
             launchAtLogin = LoginItem.isEnabled
         }
         accessibilityTrusted = HotkeyManager.isAccessibilityTrusted
+        checkPermissionsOnOpen()
     }
 
     /// Called when the popover opens — cheap status re-sync.
@@ -77,11 +87,86 @@ final class AppState: ObservableObject {
         if launchAtLogin != registered { launchAtLogin = registered }
     }
 
+    /// Remind users who enabled media-key interception if it needs permission.
+    func checkPermissionsOnOpen() {
+        guard interceptMediaKeys else { return }
+        accessibilityTrusted = AccessibilityPermission.isUsable
+        // A permission that is on record but doesn't work counts as missing:
+        // a stale entry grants on paper and still refuses the event tap.
+        guard !permissionIsWorking, !isShowingPermissionAlert else { return }
+        isShowingPermissionAlert = true
+        // Don't take the first "no" for an answer, and don't run a modal panel
+        // inside the launch/reopen callback.
+        AccessibilityPermission.confirmMissing(isSatisfied: { [weak self] in
+            self?.permissionIsWorking ?? true
+        }) { [weak self] missing in
+            guard let self else { return }
+            defer { self.isShowingPermissionAlert = false }
+            guard missing, self.interceptMediaKeys else {
+                self.accessibilityTrusted = AccessibilityPermission.isUsable
+                return
+            }
+            self.showAccessibilityAlert()
+        }
+    }
+
+    private var isShowingPermissionAlert = false
+
+    private func showAccessibilityAlert() {
+        // The app has no Dock icon, so it has to pull itself forward or the
+        // alert opens behind whatever the user is looking at.
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "BrightnessControl needs Accessibility permission"
+        alert.informativeText = """
+        It lets the app receive the brightness keys and aim them at the display holding your focused window.
+
+        Already switched on in the list? Then the entry is stale — this build is signed differently from the one you granted, and macOS matches the signature, not the name. Switch it off and on again (or remove it with “−” and add it back) and this window will close by itself.
+        """
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "Later")
+
+        // Watch while the dialog is up: granting should make it go away by
+        // itself rather than keep insisting on a permission that just landed.
+        // A modal session only runs timers scheduled in the common modes.
+        let watcher = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard self?.permissionIsWorking == true else { return }
+            NSApp.abortModal()
+        }
+        RunLoop.main.add(watcher, forMode: .common)
+        let response = alert.runModal()
+        watcher.invalidate()
+        alert.window.orderOut(nil)
+
+        accessibilityTrusted = AccessibilityPermission.isGranted
+        guard response == .alertFirstButtonReturn else { return }
+        requestAccessibilityPermission()
+    }
+
+    /// Accessibility is optional for media keys but also what lets the hotkeys
+    /// find the truly focused window instead of guessing at the frontmost one.
+    func requestAccessibilityPermission() {
+        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        accessibilityTrusted = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
+        startAXPolling()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private var axPollTimer: Timer?
 
-    private func applyMediaKeySetting() {
+    /// Media keys are wanted but the tap isn't installed — the state a stale
+    /// permission record leaves the app in.
+    private var isMediaKeyTapPending: Bool { interceptMediaKeys && !hotkeys.isMediaKeyTapActive }
+
+    /// Everything the permission is needed for is actually working.
+    private var permissionIsWorking: Bool { AccessibilityPermission.isUsable && !isMediaKeyTapPending }
+
+    private func applyMediaKeySetting(promptIfNeeded: Bool = true) {
         if interceptMediaKeys {
-            let engaged = hotkeys.setMediaKeyTapEnabled(true)
+            let engaged = hotkeys.setMediaKeyTapEnabled(true, promptIfNeeded: promptIfNeeded)
             // Permission not granted yet: watch for the grant and engage the
             // tap the moment it lands — no retoggle or relaunch needed.
             engaged ? stopAXPolling() : startAXPolling()
@@ -92,17 +177,28 @@ final class AppState: ObservableObject {
         accessibilityTrusted = HotkeyManager.isAccessibilityTrusted
     }
 
+    /// Polls until the permission is both granted and actually working, then
+    /// engages what depends on it. A healthy app never runs this timer.
     private func startAXPolling() {
-        guard axPollTimer == nil else { return }
-        axPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        guard axPollTimer == nil, !AccessibilityPermission.isGranted || isMediaKeyTapPending else { return }
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             guard let self else { return }
-            guard self.interceptMediaKeys else { self.stopAXPolling(); return }
-            if HotkeyManager.isAccessibilityTrusted,
-               self.hotkeys.setMediaKeyTapEnabled(true, promptIfNeeded: false) {
-                self.accessibilityTrusted = true
+            let usable = AccessibilityPermission.isUsable
+            if usable { self.accessibilityTrusted = true }
+            // Being trusted isn't enough to stop: a stale record can be
+            // trusted and still refuse the tap, so wait for the tap itself.
+            if self.isMediaKeyTapPending {
+                guard usable else { return }
+                self.hotkeys.setMediaKeyTapEnabled(true, promptIfNeeded: false)
+                if !self.isMediaKeyTapPending { self.stopAXPolling() }
+            } else if usable {
                 self.stopAXPolling()
             }
         }
+        // Common modes, so the grant is still noticed while a menu is tracking
+        // or a modal panel is up — the default mode stops firing in both.
+        RunLoop.main.add(timer, forMode: .common)
+        axPollTimer = timer
     }
 
     private func stopAXPolling() {
@@ -116,6 +212,9 @@ final class AppState: ObservableObject {
         let clamped = min(max(value, 0), 1)
         display.brightness = clamped
         display.controller.setBrightness(clamped)
+        if let xdr = display.xdr {
+            xdr.setPrepared(clamped >= 0.999 && !SessionMonitor.isLocked)
+        }
         settings.setBrightness(clamped, for: display.prefsId)
     }
 
@@ -127,25 +226,84 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// F1/F2 handler. Sync mode steps everything; otherwise the display
-    /// holding the focused (frontmost) window — e.g. watching YouTube on the
-    /// second display targets that display. Cursor position is the fallback.
-    func step(by delta: Double) {
-        let target = displayForFocusedWindow() ?? displayUnderCursor()
+    /// F1/F2 handler. Sync mode steps everything; otherwise only the display
+    /// the user is working on — see `activeDisplay()`.
+    func step(by delta: Double, isRepeat: Bool = false) {
+        let target = activeDisplay()
+        // Auto-repeat comes in far faster than anyone retaps a key. The flag
+        // from HotkeyManager is the primary signal; this interval is the net
+        // for keyboards whose repeats arrive as plain key-down events.
+        let now = CACurrentMediaTime()
+        let held = isRepeat || (now - lastStepTime) < Self.retapInterval
+        lastStepTime = now
+
         if syncEnabled {
             setAllDisplays(globalBrightness + delta)
             if let target { BrightnessHUD.shared.show(for: target) }
         } else if let target, target.method != .none {
-            stepDisplay(target, by: delta)
+            stepDisplay(target, by: delta, isHeld: held)
             BrightnessHUD.shared.show(for: target)
         }
     }
 
+    private var lastStepTime: CFTimeInterval = 0
+    /// Below this gap between key events, the key is being held, not retapped.
+    private static let retapInterval: CFTimeInterval = 0.2
+
+    /// The display the user is working on, most reliable source first:
+    /// the focused window via Accessibility, then the frontmost app's front
+    /// window via CGWindowList (no permission), then the pointer.
+    private func activeDisplay() -> Display? {
+        displayForAXFocusedWindow() ?? displayForFrontmostWindow() ?? displayUnderCursor()
+    }
+
+    /// The frontmost app, unless that's us (the popover or HUD being front
+    /// must not retarget the keys).
+    private var frontmostOtherApp: NSRunningApplication? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return nil }
+        return app
+    }
+
+    /// Accessibility knows which window actually holds keyboard focus. With
+    /// "Displays have separate Spaces" the CGWindowList z-order interleaves
+    /// windows across displays, so the frontmost-window guess below can land
+    /// on the wrong screen; this doesn't.
+    private func displayForAXFocusedWindow() -> Display? {
+        guard HotkeyManager.isAccessibilityTrusted, let app = frontmostOtherApp else { return nil }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        // These are synchronous IPC calls on the main thread during a key
+        // press: cap the wait so a hung app can't stall the hotkey.
+        AXUIElementSetMessagingTimeout(axApp, 0.15)
+
+        var windowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString,
+                                            &windowValue) == .success,
+              let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
+        let window = windowValue as! AXUIElement
+
+        var positionValue: CFTypeRef?
+        var sizeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString,
+                                            &positionValue) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString,
+                                            &sizeValue) == .success,
+              let positionValue, let sizeValue,
+              CFGetTypeID(positionValue) == AXValueGetTypeID(),
+              CFGetTypeID(sizeValue) == AXValueGetTypeID() else { return nil }
+
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else { return nil }
+        // AX frames use the same top-left global space as CGDisplayBounds.
+        return display(holdingMostOf: CGRect(origin: origin, size: size))
+    }
+
     /// The display containing (most of) the frontmost app's front window.
     /// Window bounds via CGWindowList need no permission (unlike titles).
-    private func displayForFocusedWindow() -> Display? {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier != Bundle.main.bundleIdentifier,
+    private func displayForFrontmostWindow() -> Display? {
+        guard let app = frontmostOtherApp,
               let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                           kCGNullWindowID) as? [[String: Any]] else { return nil }
         // Front-to-back order: the first normal-layer window of the
@@ -157,23 +315,35 @@ final class AppState: ObservableObject {
                   let boundsDict = info[kCGWindowBounds as String],
                   let rect = CGRect(dictionaryRepresentation: boundsDict as! CFDictionary),
                   rect.width > 50, rect.height > 50 else { continue }
-            var best: (display: Display, area: CGFloat)?
-            for display in displays {
-                let overlap = CGDisplayBounds(display.id).intersection(rect)
-                guard !overlap.isNull else { continue }
-                let area = overlap.width * overlap.height
-                if area > (best?.area ?? 0) { best = (display, area) }
-            }
-            return best?.display
+            return display(holdingMostOf: rect)
         }
         return nil
     }
 
+    /// The managed display covering the largest part of a window frame.
+    private func display(holdingMostOf rect: CGRect) -> Display? {
+        var best: (display: Display, area: CGFloat)?
+        for display in displays {
+            let overlap = CGDisplayBounds(display.id).intersection(rect)
+            guard !overlap.isNull else { continue }
+            let area = overlap.width * overlap.height
+            if area > (best?.area ?? 0) { best = (display, area) }
+        }
+        return best?.display
+    }
+
     /// On XDR panels the keys continue past 100% into the boost zone
     /// (and coming down, drain the boost before touching the backlight).
-    private func stepDisplay(_ display: Display, by delta: Double) {
+    private func stepDisplay(_ display: Display, by delta: Double, isHeld: Bool) {
         if display.xdr != nil {
             if delta > 0, display.brightness >= 0.999 {
+                // Nothing above 100% while the session is hidden: the boost
+                // would keep heating the panel with no HUD or slider in sight.
+                if SessionMonitor.isLocked { return }
+                // Entering the boost zone runs the panel hot, so it has to be
+                // deliberate: a held key ramps up to 100% and stops there.
+                // Releasing and pressing again crosses into the boost.
+                if isHeld, display.xdrBoost <= 0.001 { return }
                 setXDRBoost(display.xdrBoost + delta, for: display)
                 return
             }
@@ -186,24 +356,51 @@ final class AppState: ObservableObject {
     }
 
     func setXDRBoost(_ value: Double, for display: Display) {
-        guard let xdr = display.xdr else { return }
+        guard let xdr = display.xdr, !SessionMonitor.isLocked else { return }
         let clamped = min(max(value, 0), 1)
         display.xdrBoost = clamped
         xdr.setBoost(clamped)
         settings.setXDRBoost(clamped, for: display.prefsId)
     }
 
+    /// Screen locked / switched away: drop every panel back to its 100% cap.
+    /// The stored value is deliberately left alone so unlocking restores it.
+    private func suspendXDRBoost() {
+        for display in displays where display.xdr != nil {
+            display.xdrBoost = 0
+            display.xdr?.suspend()
+        }
+    }
+
+    /// Only the unlock transition calls this, so it trusts that signal rather
+    /// than re-querying a session dictionary that can still read "locked" for
+    /// a moment after the notification.
+    private func restoreXDRBoost() {
+        for display in displays {
+            guard let xdr = display.xdr else { continue }
+            xdr.setPrepared(display.brightness >= 0.999)
+            guard let saved = settings.xdrBoost(for: display.prefsId), saved > 0.001 else { continue }
+            display.xdrBoost = saved
+            xdr.setBoost(saved)
+        }
+    }
+
     private func displayUnderCursor() -> Display? {
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
-        guard let id = screen?.displayID else { return displays.first }
-        return displays.first { $0.id == id } ?? displays.first
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
+           let display = displays.first(where: { $0.id == screen.displayID }) {
+            return display
+        }
+        // Last resort: the main display, never just whatever was enumerated
+        // first — that could be the external the user isn't looking at.
+        return displays.first { $0.id == CGMainDisplayID() } ?? displays.first
     }
 
     // MARK: - Display lifecycle
 
     func refresh(_ reason: RefreshReason) {
         let detected = displayManager.detectDisplays()
+        let isLocked = SessionMonitor.isLocked
         for display in detected {
             wireCallbacks(display)
             if let persisted = settings.brightness(for: display.prefsId) {
@@ -220,7 +417,11 @@ final class AppState: ObservableObject {
             } else if let current = display.controller.readBrightness() {
                 display.brightness = current
             }
-            if display.xdr != nil, let boost = settings.xdrBoost(for: display.prefsId), boost > 0 {
+            if !isLocked { display.xdr?.setPrepared(display.brightness >= 0.999) }
+            // A reconfigure while locked (lid, monitor unplug) must not bring
+            // the boost back — unlocking does that.
+            if display.xdr != nil, !isLocked,
+               let boost = settings.xdrBoost(for: display.prefsId), boost > 0 {
                 setXDRBoost(boost, for: display)
             }
         }

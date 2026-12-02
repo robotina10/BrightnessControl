@@ -1,68 +1,49 @@
-# BrightnessControl
-
-**Free, open-source brightness control for macOS — forever. No subscriptions, no paid tiers, no license keys.**
-
-A lightweight menu-bar app that controls the brightness of *all* your displays — the built-in panel, Apple external displays, and third-party monitors over DDC/CI — with an **XDR boost** that pushes MacBook Pro miniLED panels past their SDR cap toward the full **1600 nits**, for free.
-
-Think of it as a minimal, no-strings alternative to the brightness features of Lunar, Vivid, or BetterDisplay: one job (brightness), done well, MIT-licensed.
-
-## Features
-
-- 🖥 **Per-display sliders** in a menu-bar popover, with an honest badge showing *how* each display is controlled:
-  - **Hardware** — real backlight control (built-in panel, Studio Display, Pro Display XDR, LG UltraFine)
-  - **DDC** — real monitor brightness over DDC/CI I2C (third-party externals, Apple Silicon)
-  - **Software dimming** — gamma fallback, clearly labeled, only when hardware control is impossible
-- ☀️ **XDR boost up to ~1600 nits** on miniLED MacBook Pros (M1 Pro/Max and later): a second slider fills the panel's HDR headroom using an EDR overlay — the same technique as paid apps, using only public Metal APIs. Thermal-aware: it follows macOS's live headroom instead of fighting it.
-- ⌨️ **F1 / F2 brightness keys for any display** — they control the display holding your **focused window** (watching YouTube on the external? F1/F2 drive that screen). Past 100% on the built-in panel, F2 keeps climbing into the XDR zone.
-- 💡 **Custom on-screen HUD** on the target display, including a yellow boost zone and a nits readout that the native bezel can't show.
-- 🔁 **Sync all displays** mode with a single master slider.
-- 🚀 **Launch at login**, per-display persistence, and automatic restore after sleep/wake and monitor reconnect.
-- 🪶 No Dock icon, no Electron, no analytics, no network access. ~1,500 lines of Swift.
+<div align="center">
+  <img src="docs/brightness-control.png" alt="BrightnessControl for macOS, with an illustration of two display brightness sliders" width="1000">
+  <h1>BrightnessControl</h1>
+  <p>Adjust your Mac and external displays from the menu bar.</p>
+  <p><strong><a href="https://github.com/robotina10/BrightnessControl/releases/latest/download/BrightnessControl.dmg">Download for macOS</a></strong> · <a href="https://github.com/robotina10/BrightnessControl/releases/latest">Release notes</a></p>
+  <p>macOS 13 Ventura or later · Apple Silicon and Intel · Free and open source</p>
+</div>
 
 ## Install
 
-**Build from source** (requires Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)):
+1. Download **BrightnessControl.dmg** using the link above and open it.
+2. Drag **BrightnessControl** into **Applications**. If you're updating, quit the running app first and replace the old copy.
+3. Open **BrightnessControl** from Applications, then click the sun icon in the menu bar.
+
+The app is ad-hoc signed. If macOS blocks the first launch, go to **System Settings → Privacy & Security**, choose **Open Anyway**, and confirm. [Apple's first-launch instructions](https://support.apple.com/en-us/102445)
+
+## What it does
+
+| Feature | How it works |
+| --- | --- |
+| Per-display brightness | Adjust each display or sync them with one slider. Hardware control and software dimming are labeled in the menu. |
+| External monitors | DDC/CI controls the backlight on supported monitors and connections on Apple Silicon. Software dimming is available where hardware control is unavailable. |
+| XDR boost | Compatible built-in MacBook Pro displays can use their available HDR headroom. The boost pauses while the screen is locked. |
+| Brightness keys | F1/F2 adjust the display you're working on and show an on-screen indicator. Holding F2 stops at the standard brightness limit before entering XDR boost. |
+| Persistent settings | Brightness values are remembered per display. Launch at login can be toggled in the menu. |
+
+## Privacy and permissions
+
+The app works offline. It has no accounts, analytics, or telemetry. Display identifiers and brightness settings stay in local macOS preferences so the app can match monitors across reconnects.
+
+Accessibility is optional. Enable **Intercept system brightness keys** if you want to use Apple's native brightness keys, or grant Accessibility from the menu for more precise focused-window targeting. The app uses that access for brightness-key events and window position and size. The sliders work immediately with the default settings.
+
+## Build from source
+
+Open the included `BrightnessControl.xcodeproj` and run the **BrightnessControl** scheme, or build it with Xcode's command-line tools.
 
 ```sh
-git clone https://github.com/robotina10/BrightnessControl.git
-cd BrightnessControl
-xcodegen generate
-xcodebuild -project BrightnessControl.xcodeproj -scheme BrightnessControl -configuration Release build
+xcodebuild -project BrightnessControl.xcodeproj -scheme BrightnessControl -configuration Release -derivedDataPath build build
 ```
 
-Copy the built `BrightnessControl.app` from the build products folder into `/Applications` and launch it. Or grab a pre-built app from [Releases](../../releases) — it's unsigned (no $99 Apple developer subscription behind this project), so on first launch either right-click → Open, or run:
+The build produces `build/Build/Products/Release/BrightnessControl.app`. If you change `project.yml`, regenerate the project with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
-```sh
-xattr -d com.apple.quarantine /Applications/BrightnessControl.app
-```
+The app probes private macOS APIs for hardware brightness and DDC/CI. Gamma-based software dimming handles supported displays when hardware controls are unavailable. XDR boost uses a Metal overlay.
 
-## Permissions — what and why
+## Credits and license
 
-- **No permissions needed** for the sliders, DDC control, XDR boost, or launch at login.
-- **Accessibility** (optional) — only for "Intercept system brightness keys": on Apple keyboards F1/F2 emit system media-key events that only an event tap can receive. Grant it in System Settings → Privacy & Security → Accessibility and the app activates automatically. If you'd rather not, enable *"Use F1, F2, etc. keys as standard function keys"* in System Settings → Keyboard instead — then no permission is needed at all.
-- If you build from source: rebuilding invalidates a previously granted Accessibility permission (ad-hoc code signing), so re-toggle it after updating.
+Display control draws on [MonitorControl](https://github.com/MonitorControl/MonitorControl), [m1ddc](https://github.com/waydabber/m1ddc), and [Alin Panaitiu's DDC research](https://alinpanaitiu.com/blog/journey-to-ddc-on-m1-macs/). The XDR overlay draws on [BrightIntosh](https://github.com/niklasr22/BrightIntosh) and [BrightXDR](https://github.com/starkdmi/BrightXDR).
 
-## How it works (and why it's not on the App Store)
-
-macOS has no public API for hardware brightness on external displays. Like every serious tool in this space, BrightnessControl uses:
-
-- the private `DisplayServices` framework for Apple panels,
-- raw DDC/CI over `IOAVService` I2C for third-party monitors (Apple Silicon),
-- gamma tables (public API) for the software fallback,
-- an extended-dynamic-range Metal overlay (public API) for the XDR boost.
-
-All private symbols are resolved at runtime and probed with `dlsym` before use — if Apple removes one in a future macOS, the app degrades gracefully instead of crashing. These techniques are App Store-disallowed, which is why this app (and MonitorControl, Lunar, BetterDisplay) ships outside it.
-
-## Compatibility
-
-- macOS 13 Ventura or later (tested through macOS 26 Tahoe), Apple Silicon.
-- Intel Macs: builds and runs; DDC for external monitors is not implemented yet (`DDCIntelBrightness.swift` documents the IOFramebuffer path — PRs welcome).
-- Known platform limits: displays on some Macs' built-in HDMI port can't receive DDC (the port's converter chip drops I2C — detected automatically, falls back to software dimming). DisplayLink, AirPlay, Sidecar, and most TVs are software-dimming only.
-
-## Credits
-
-Standing on the shoulders of open source: the DDC/CI and display-matching techniques were studied from [MonitorControl](https://github.com/MonitorControl/MonitorControl) and [m1ddc](https://github.com/waydabber/m1ddc), the XDR/EDR overlay approach from [BrightIntosh](https://github.com/niklasr22/BrightIntosh) and [BrightXDR](https://github.com/starkdmi/BrightXDR), and the excellent reverse-engineering write-ups by [Alin Panaitiu](https://alinpanaitiu.com/blog/journey-to-ddc-on-m1-macs/) (Lunar).
-
-## License
-
-[MIT](LICENSE) — free forever, for everyone. If someone is charging you for this exact app, you're being scammed.
+[MIT License](LICENSE)
