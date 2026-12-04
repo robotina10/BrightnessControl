@@ -2,7 +2,7 @@
   <img src="docs/brightness-control.png" alt="BrightnessControl for macOS, with a sunrise and brightness slider logo" width="1000">
   <h1>BrightnessControl</h1>
   <p>Adjust your Mac and external displays from the menu bar.</p>
-  <p><strong><a href="https://github.com/robotina10/BrightnessControl/releases/latest/download/BrightnessControl.dmg">Download for macOS</a></strong> · <a href="https://janmacura.com/brightnesscontrol">Website</a> · <a href="https://github.com/robotina10/BrightnessControl/releases/latest">Release notes</a></p>
+  <p><strong><a href="https://github.com/robotina10/BrightnessControl/releases/latest/download/BrightnessControl.dmg">Download for macOS</a></strong> · <a href="https://github.com/robotina10/BrightnessControl/releases/latest">Release notes</a></p>
   <p>macOS 13 Ventura or later · Apple Silicon and Intel · Free and open source</p>
 </div>
 
