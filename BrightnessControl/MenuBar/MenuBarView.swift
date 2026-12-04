@@ -1,11 +1,18 @@
+import AppKit
 import SwiftUI
 
 struct MenuBarView: View {
     @EnvironmentObject private var appState: AppState
+    @State private var editingShortcuts = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
                 Text("BrightnessControl").font(.headline)
                 Spacer()
                 Button {
@@ -42,7 +49,24 @@ struct MenuBarView: View {
 
             Toggle("Sync all displays", isOn: $appState.syncEnabled)
             Toggle("Launch at login", isOn: $appState.launchAtLogin)
-            Toggle("F1 / F2 brightness keys", isOn: $appState.fkeysEnabled)
+            Toggle("Show in menu bar", isOn: $appState.showMenuBarIcon)
+                .help("Reopen BrightnessControl from Applications or Spotlight to show its controls when the icon is hidden.")
+            HStack {
+                Toggle("\(appState.brightnessShortcuts.decrease.label) / \(appState.brightnessShortcuts.increase.label) brightness keys",
+                       isOn: $appState.fkeysEnabled)
+                Spacer()
+                Button("Change…") { editingShortcuts = true }
+                    .accessibilityLabel("Change brightness keys")
+                    .controlSize(.small)
+                    .disabled(editingShortcuts)
+            }
+            if editingShortcuts {
+                BrightnessShortcutEditor(shortcuts: appState.brightnessShortcuts) { editingShortcuts = false }
+            } else if let error = appState.shortcutRegistrationError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             Toggle("Intercept system brightness keys", isOn: $appState.interceptMediaKeys)
 
             if appState.interceptMediaKeys && !appState.accessibilityTrusted {
@@ -71,7 +95,112 @@ struct MenuBarView: View {
         .toggleStyle(.checkbox)
         .padding(12)
         .frame(width: 320)
-        .onAppear { appState.popoverOpened() }
+        .onAppear { appState.controlsOpened() }
+    }
+}
+
+private struct BrightnessShortcutEditor: View {
+    @EnvironmentObject private var appState: AppState
+    @State private var shortcuts: BrightnessShortcuts
+    @State private var recording: WritableKeyPath<BrightnessShortcuts, BrightnessShortcut>?
+    @State private var recordingWindow: NSWindow?
+    @State private var keyMonitor: Any?
+    @State private var error: String?
+    let close: () -> Void
+
+    init(shortcuts: BrightnessShortcuts, close: @escaping () -> Void) {
+        _shortcuts = State(initialValue: shortcuts)
+        self.close = close
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            shortcutRow("Decrease brightness", keyPath: \.decrease)
+            shortcutRow("Increase brightness", keyPath: \.increase)
+
+            if recording != nil {
+                Text("Press a function key or a key with Control, Option, or Command. Hold Fn if the key normally sends a system action.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Button("Reset to F1 / F2") {
+                    stopRecording()
+                    shortcuts = .defaults
+                    error = nil
+                }
+                Spacer()
+                Button("Cancel") {
+                    stopRecording()
+                    close()
+                }
+                Button("Save") {
+                    error = appState.saveBrightnessShortcuts(shortcuts)
+                    if error == nil { close() }
+                }
+                .disabled(recording != nil)
+            }
+        }
+        .controlSize(.small)
+        .padding(8)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
+            if let recordingWindow, notification.object as? NSWindow === recordingWindow { stopRecording() }
+        }
+        .onDisappear(perform: stopRecording)
+    }
+
+    private func shortcutRow(_ title: String, keyPath: WritableKeyPath<BrightnessShortcuts, BrightnessShortcut>) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button(recording == keyPath ? "Press keys…" : shortcuts[keyPath: keyPath].label) {
+                startRecording(keyPath)
+            }
+            .accessibilityLabel("Record \(title.lowercased()) shortcut")
+            .accessibilityValue(shortcuts[keyPath: keyPath].label)
+        }
+    }
+
+    private func startRecording(_ keyPath: WritableKeyPath<BrightnessShortcuts, BrightnessShortcut>) {
+        stopRecording()
+        error = nil
+        recording = keyPath
+        recordingWindow = NSApp.keyWindow
+        appState.beginShortcutRecording()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if let recordingWindow, event.window !== recordingWindow { return event }
+            if event.isARepeat { return nil }
+            if event.charactersIgnoringModifiers == "\u{1b}",
+               event.modifierFlags.intersection([.control, .option, .shift, .command]).isEmpty {
+                error = nil
+                stopRecording()
+            } else if let shortcut = BrightnessShortcut(event: event) {
+                shortcuts[keyPath: keyPath] = shortcut
+                error = nil
+                stopRecording()
+            } else {
+                error = "Use a function key or add Control, Option, or Command."
+            }
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        guard recording != nil else { return }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        recording = nil
+        recordingWindow = nil
+        appState.endShortcutRecording()
     }
 }
 

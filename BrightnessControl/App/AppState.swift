@@ -22,8 +22,13 @@ final class AppState: ObservableObject {
         didSet {
             guard oldValue != fkeysEnabled else { return }
             settings.fkeysEnabled = fkeysEnabled
-            hotkeys.setFunctionKeysEnabled(fkeysEnabled)
+            applyBrightnessShortcuts()
         }
+    }
+    @Published private(set) var brightnessShortcuts: BrightnessShortcuts
+    @Published private(set) var shortcutRegistrationError: String?
+    @Published var showMenuBarIcon: Bool {
+        didSet { settings.showMenuBarIcon = showMenuBarIcon }
     }
     @Published var interceptMediaKeys: Bool {
         didSet {
@@ -47,6 +52,8 @@ final class AppState: ObservableObject {
     private init() {
         syncEnabled = settings.syncEnabled
         fkeysEnabled = settings.fkeysEnabled
+        brightnessShortcuts = settings.brightnessShortcuts
+        showMenuBarIcon = settings.showMenuBarIcon
         interceptMediaKeys = settings.interceptMediaKeys
         launchAtLogin = LoginItem.isEnabled
     }
@@ -59,7 +66,7 @@ final class AppState: ObservableObject {
         refresh(.initial)
 
         hotkeys.onStep = { [weak self] delta, isRepeat in self?.step(by: delta, isRepeat: isRepeat) }
-        hotkeys.setFunctionKeysEnabled(fkeysEnabled)
+        applyBrightnessShortcuts()
         // Only offer permission at launch if media-key interception was enabled.
         applyMediaKeySetting(promptIfNeeded: false)
 
@@ -77,11 +84,11 @@ final class AppState: ObservableObject {
             launchAtLogin = LoginItem.isEnabled
         }
         accessibilityTrusted = HotkeyManager.isAccessibilityTrusted
-        checkPermissionsOnOpen()
+        if showMenuBarIcon { checkPermissionsOnOpen() }
     }
 
-    /// Called when the popover opens — cheap status re-sync.
-    func popoverOpened() {
+    /// Re-sync settings backed by macOS when the controls open.
+    func controlsOpened() {
         accessibilityTrusted = HotkeyManager.isAccessibilityTrusted
         let registered = LoginItem.isEnabled
         if launchAtLogin != registered { launchAtLogin = registered }
@@ -206,6 +213,40 @@ final class AppState: ObservableObject {
         axPollTimer = nil
     }
 
+    // MARK: - Keyboard shortcuts
+
+    func beginShortcutRecording() {
+        hotkeys.isRecordingShortcut = true
+        _ = hotkeys.setShortcuts(nil)
+    }
+
+    func endShortcutRecording() {
+        guard hotkeys.isRecordingShortcut else { return }
+        hotkeys.isRecordingShortcut = false
+        applyBrightnessShortcuts()
+    }
+
+    func saveBrightnessShortcuts(_ shortcuts: BrightnessShortcuts) -> String? {
+        guard !shortcuts.hasDuplicate else { return "Choose a different shortcut for each direction." }
+        if let unavailable = hotkeys.setShortcuts(shortcuts) {
+            applyBrightnessShortcuts()
+            return shortcutUnavailableMessage(unavailable)
+        }
+        brightnessShortcuts = shortcuts
+        settings.brightnessShortcuts = shortcuts
+        applyBrightnessShortcuts()
+        return nil
+    }
+
+    private func applyBrightnessShortcuts() {
+        let shortcuts = fkeysEnabled && !hotkeys.isRecordingShortcut ? brightnessShortcuts : nil
+        shortcutRegistrationError = hotkeys.setShortcuts(shortcuts).map(shortcutUnavailableMessage)
+    }
+
+    private func shortcutUnavailableMessage(_ shortcut: BrightnessShortcut) -> String {
+        "\(shortcut.label) is unavailable. Choose a different shortcut."
+    }
+
     // MARK: - Brightness
 
     func setBrightness(_ value: Double, for display: Display) {
@@ -226,7 +267,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// F1/F2 handler. Sync mode steps everything; otherwise only the display
+    /// Brightness-key handler. Sync mode steps everything; otherwise only the display
     /// the user is working on — see `activeDisplay()`.
     func step(by delta: Double, isRepeat: Bool = false) {
         let target = activeDisplay()

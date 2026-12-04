@@ -8,6 +8,8 @@ final class SettingsStore {
     private enum Key {
         static let sync = "syncEnabled"
         static let fkeys = "fkeysEnabled"
+        static let brightnessShortcuts = "brightnessShortcuts"
+        static let showMenuBarIcon = "showMenuBarIcon"
         static let mediaKeys = "interceptMediaKeys"
         static let loginConfigured = "didConfigureLoginItem"
         static func brightness(_ prefsId: String) -> String { "brightness.\(prefsId)" }
@@ -23,6 +25,25 @@ final class SettingsStore {
     var fkeysEnabled: Bool {
         get { defaults.object(forKey: Key.fkeys) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.fkeys) }
+    }
+
+    var brightnessShortcuts: BrightnessShortcuts {
+        get {
+            guard let data = defaults.data(forKey: Key.brightnessShortcuts),
+                  let shortcuts = try? JSONDecoder().decode(BrightnessShortcuts.self, from: data),
+                  !shortcuts.hasDuplicate else { return .defaults }
+            return shortcuts
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Key.brightnessShortcuts)
+            }
+        }
+    }
+
+    var showMenuBarIcon: Bool {
+        get { defaults.object(forKey: Key.showMenuBarIcon) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.showMenuBarIcon) }
     }
 
     /// Media-key interception defaults to OFF (needs Accessibility).

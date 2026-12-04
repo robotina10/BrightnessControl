@@ -14,8 +14,8 @@ targets:
       path: BrightnessControl/Info.plist
       properties:
         CFBundleDisplayName: BrightnessControl
-        CFBundleShortVersionString: "1.1.1"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.2.0"
+        CFBundleVersion: "4"
         LSUIElement: true
         NSPrincipalClass: NSApplication
         LSApplicationCategoryType: public.app-category.utilities

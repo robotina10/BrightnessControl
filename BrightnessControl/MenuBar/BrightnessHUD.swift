@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Custom on-screen brightness bezel, shown on the target display when F1/F2
-/// (or intercepted media keys) change brightness. macOS's native bezel never
+/// Custom on-screen brightness bezel, shown on the target display when a shortcut
+/// or intercepted media key changes brightness. macOS's native bezel never
 /// appears when a third-party app handles the keys — and it couldn't show
 /// the XDR boost zone anyway — so we draw our own. Non-activating and
 /// click-through: it never steals focus from the user's window.
@@ -31,15 +31,19 @@ final class BrightnessHUD {
         panel.orderFrontRegardless()
 
         hideTimer?.invalidate()
-        hideTimer = Timer.scheduledTimer(withTimeInterval: 1.4, repeats: false) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.4, repeats: false) { [weak self] timer in
             guard let panel = self?.panel else { return }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.35
                 panel.animator().alphaValue = 0
             }, completionHandler: {
+                guard self?.hideTimer === timer else { return }
                 panel.orderOut(nil)
+                self?.hideTimer = nil
             })
         }
+        hideTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func buildPanel() {
@@ -48,7 +52,8 @@ final class BrightnessHUD {
                             backing: .buffered,
                             defer: false)
         panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // The HUD belongs over the frontmost app, including in its full-screen Space.
+        panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true

@@ -21,7 +21,8 @@ The app is ad-hoc signed. If macOS blocks the first launch, go to **System Setti
 | Per-display brightness | Adjust each display or sync them with one slider. Hardware control and software dimming are labeled in the menu. |
 | External monitors | DDC/CI controls the backlight on supported monitors and connections on Apple Silicon. Software dimming is available where hardware control is unavailable. |
 | XDR boost | Compatible built-in MacBook Pro displays can use their available HDR headroom. The boost pauses while the screen is locked. |
-| Brightness keys | F1/F2 adjust the display you're working on and show an on-screen indicator. Holding F2 stops at the standard brightness limit before entering XDR boost. |
+| Brightness keys | F1/F2 adjust the display you're working on and show an on-screen indicator. Use **Change…** next to the brightness keys to set your own shortcuts. Holding the increase key stops at the standard brightness limit before entering XDR boost. |
+| Menu bar visibility | Turn off **Show in menu bar** to hide the icon while keeping brightness keys active. Reopen BrightnessControl from Applications or Spotlight to open the controls. |
 | Persistent settings | Brightness values are remembered per display. Launch at login can be toggled in the menu. |
 
 ## Privacy and permissions

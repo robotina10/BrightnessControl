@@ -2,27 +2,77 @@ import AppKit
 import Carbon.HIToolbox
 import QuartzCore
 
-/// Global F1/F2 brightness hotkeys, two mechanisms:
-///
-/// 1. Carbon RegisterEventHotKey on plain F1/F2 — needs NO permissions, but
-///    only fires when the keys actually produce F-key events ("Use F1, F2…
-///    as standard function keys" enabled, Fn held, or third-party keyboards).
-/// 2. Opt-in CGEventTap on NX_SYSDEFINED media-key events — intercepts the
-///    native brightness keys Apple keyboards send by default. Requires the
-///    Accessibility permission; the app works fully without it.
+struct BrightnessShortcut: Codable {
+    let keyCode: UInt32
+    let modifiers: UInt32
+    let label: String
+
+    init(keyCode: UInt32, modifiers: UInt32 = 0, label: String) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.label = label
+    }
+
+    init?(event: NSEvent) {
+        let flags = event.modifierFlags
+        let modifiers: [(NSEvent.ModifierFlags, Int, String)] = [
+            (.control, controlKey, "⌃"), (.option, optionKey, "⌥"),
+            (.shift, shiftKey, "⇧"), (.command, cmdKey, "⌘")
+        ]
+        let active = modifiers.filter { flags.contains($0.0) }
+        let value = event.charactersIgnoringModifiers ?? ""
+        let functionKey = value.unicodeScalars.first.flatMap { scalar -> String? in
+            guard (NSF1FunctionKey...NSF20FunctionKey).contains(Int(scalar.value)) else { return nil }
+            return "F\(Int(scalar.value) - NSF1FunctionKey + 1)"
+        }
+        // A global shortcut must not take over ordinary typing or navigation.
+        guard functionKey != nil || !flags.intersection([.control, .option, .command]).isEmpty else { return nil }
+        let keyName = functionKey ?? Self.specialKeyNames[Int(event.keyCode)] ?? value.uppercased()
+        guard !keyName.isEmpty, keyName.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        self.init(keyCode: UInt32(event.keyCode),
+                  modifiers: active.reduce(0) { $0 | UInt32($1.1) },
+                  label: active.map { $0.2 }.joined() + keyName)
+    }
+
+    func matches(_ other: Self) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
+
+    private static let specialKeyNames = [
+        kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
+        kVK_Space: "Space", kVK_Tab: "Tab", kVK_Return: "Return", kVK_Escape: "Esc",
+        kVK_Delete: "Delete", kVK_ForwardDelete: "Forward Delete", kVK_Home: "Home",
+        kVK_End: "End", kVK_PageUp: "Page Up", kVK_PageDown: "Page Down",
+        kVK_ANSI_KeypadEnter: "Enter"
+    ]
+}
+
+struct BrightnessShortcuts: Codable {
+    var decrease: BrightnessShortcut
+    var increase: BrightnessShortcut
+
+    var hasDuplicate: Bool { decrease.matches(increase) }
+
+    static let defaults = Self(decrease: .init(keyCode: UInt32(kVK_F1), label: "F1"),
+                               increase: .init(keyCode: UInt32(kVK_F2), label: "F2"))
+}
+
+/// Global shortcuts use Carbon without permissions. Opt-in interception of
+/// native brightness media keys uses an Accessibility event tap.
 final class HotkeyManager {
-    /// Invoked on the main queue with ±step. `isRepeat` is true when the event
-    /// comes from holding the key down rather than a fresh press, which lets
-    /// callers stop a held ramp at a boundary (see `AppState.stepDisplay`).
+    /// Invoked on the main queue with ±step. A repeat lets the caller stop
+    /// a held ramp at the normal brightness limit (see AppState.stepDisplay).
     var onStep: ((Double, Bool) -> Void)?
-    static let step = 1.0 / 16.0 // Apple's brightness-key granularity
+    static let step = 1.0 / 16.0
 
     private var hotKeyRefs: [EventHotKeyRef] = []
+    private var registeredShortcuts: BrightnessShortcuts?
     private var carbonHandler: EventHandlerRef?
+    var isRecordingShortcut = false {
+        didSet { heldMediaKey = nil }
+    }
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
-    /// Currently-held key per mechanism, so auto-repeat can be told apart from
-    /// a new press. Tracked separately: the two ID spaces overlap.
     private var heldHotKey: UInt32?
     private var heldMediaKey: Int?
     private var lastHotKeyPress: CFTimeInterval = 0
@@ -30,63 +80,74 @@ final class HotkeyManager {
     private var didLogTapFailure = false
     /// Presses closer together than this are auto-repeat, not retaps.
     private static let repeatWindow: CFTimeInterval = 0.6
+    private static let signature: OSType = 0x42524354 // 'BRCT'
 
     static var isAccessibilityTrusted: Bool { AccessibilityPermission.isGranted }
-
-    /// True once the media-key tap is actually installed — the only proof the
-    /// permission works, as opposed to being recorded somewhere.
     var isMediaKeyTapActive: Bool { tap != nil }
 
-    // MARK: - Plain F1/F2 (Carbon, no permissions)
+    // MARK: - Configured shortcuts (Carbon, no permissions)
 
-    func setFunctionKeysEnabled(_ enabled: Bool) {
-        if enabled { registerFunctionKeys() } else { unregisterFunctionKeys() }
+    /// Applies both directions together. On failure, returns the unavailable key.
+    func setShortcuts(_ shortcuts: BrightnessShortcuts?) -> BrightnessShortcut? {
+        if let shortcuts, let registeredShortcuts,
+           shortcuts.decrease.matches(registeredShortcuts.decrease),
+           shortcuts.increase.matches(registeredShortcuts.increase) { return nil }
+
+        unregisterShortcuts()
+        guard let shortcuts else { return nil }
+        guard installCarbonHandler(), register(shortcuts.increase, hotKeyID: 1) else { return shortcuts.increase }
+        guard register(shortcuts.decrease, hotKeyID: 2) else {
+            unregisterShortcuts()
+            return shortcuts.decrease
+        }
+        registeredShortcuts = shortcuts
+        return nil
     }
 
-    private func registerFunctionKeys() {
-        guard hotKeyRefs.isEmpty else { return }
-        if carbonHandler == nil {
-            // Released events are needed only to know when the key comes back
-            // up — a press seen while the same key is still down is a repeat.
-            var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
-                                       eventKind: UInt32(kEventHotKeyPressed)),
-                         EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
-                                       eventKind: UInt32(kEventHotKeyReleased))]
-            InstallEventHandler(GetEventDispatcherTarget(), { _, event, userData in
-                guard let event, let userData else { return noErr }
-                var hotKeyID = EventHotKeyID()
-                GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                                  EventParamType(typeEventHotKeyID), nil,
-                                  MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
-                let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
-                guard GetEventKind(event) == UInt32(kEventHotKeyPressed) else {
-                    manager.hotKeyReleased(hotKeyID.id)
-                    return noErr
-                }
-                let isRepeat = manager.hotKeyPressed(hotKeyID.id)
-                let delta = hotKeyID.id == 1 ? HotkeyManager.step : -HotkeyManager.step
-                DispatchQueue.main.async { manager.onStep?(delta, isRepeat) }
+    private func installCarbonHandler() -> Bool {
+        if carbonHandler != nil { return true }
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+        let status = InstallEventHandler(GetEventDispatcherTarget(), { _, event, userData in
+            guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+            var id = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                           EventParamType(typeEventHotKeyID), nil,
+                                           MemoryLayout<EventHotKeyID>.size, nil, &id)
+            guard status == noErr, id.signature == HotkeyManager.signature else { return OSStatus(eventNotHandledErr) }
+            let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+            guard GetEventKind(event) == UInt32(kEventHotKeyPressed) else {
+                manager.hotKeyReleased(id.id)
                 return noErr
-            }, 2, &specs, Unmanaged.passUnretained(self).toOpaque(), &carbonHandler)
-        }
-        register(keyCode: UInt32(kVK_F2), hotKeyID: 1) // F2 = up
-        register(keyCode: UInt32(kVK_F1), hotKeyID: 2) // F1 = down
+            }
+            let isRepeat = manager.hotKeyPressed(id.id)
+            let delta = id.id == 1 ? HotkeyManager.step : -HotkeyManager.step
+            DispatchQueue.main.async {
+                guard !manager.isRecordingShortcut, manager.registeredShortcuts != nil else { return }
+                manager.onStep?(delta, isRepeat)
+            }
+            return noErr
+        }, specs.count, &specs, Unmanaged.passUnretained(self).toOpaque(), &carbonHandler)
+        return status == noErr
     }
 
-    private func register(keyCode: UInt32, hotKeyID: UInt32) {
+    private func register(_ shortcut: BrightnessShortcut, hotKeyID: UInt32) -> Bool {
         var ref: EventHotKeyRef?
-        let id = EventHotKeyID(signature: 0x42524354 /* 'BRCT' */, id: hotKeyID)
-        let status = RegisterEventHotKey(keyCode, 0, id, GetEventDispatcherTarget(), 0, &ref)
-        if status == noErr, let ref {
-            hotKeyRefs.append(ref)
-        } else {
-            NSLog("HotkeyManager: RegisterEventHotKey(keyCode \(keyCode)) failed: \(status)")
-        }
+        let id = EventHotKeyID(signature: Self.signature, id: hotKeyID)
+        let isDefault = shortcut.matches(BrightnessShortcuts.defaults.decrease)
+            || shortcut.matches(BrightnessShortcuts.defaults.increase)
+        let options = isDefault ? kEventHotKeyNoOptions : kEventHotKeyExclusive
+        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id,
+                                         GetEventDispatcherTarget(), OptionBits(options), &ref)
+        guard status == noErr, let ref else { return false }
+        hotKeyRefs.append(ref)
+        return true
     }
 
-    private func unregisterFunctionKeys() {
+    private func unregisterShortcuts() {
         hotKeyRefs.forEach { UnregisterEventHotKey($0) }
         hotKeyRefs.removeAll()
+        registeredShortcuts = nil
         heldHotKey = nil
     }
 
@@ -197,6 +258,7 @@ private let mediaKeyTapCallback: CGEventTapCallBack = { _, type, cgEvent, userIn
     guard keyCode == 2 || keyCode == 3 else {
         return Unmanaged.passUnretained(cgEvent)
     }
+    if manager.isRecordingShortcut { return nil }
     if isKeyDown {
         // Bit 0 is the auto-repeat flag, but not every keyboard driver sets
         // it — a key down with no intervening key up is a repeat as well.
